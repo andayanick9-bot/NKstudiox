@@ -1,0 +1,19 @@
+name: NKstudio
+version: ${version}
+main: com.nkstudio.NKstudio
+api-version: '26.3'
+description: Smart fake-player bots (keep-alive, mine, sell, PvP)
+author: NKstudio
+softdepend: [Vault, Essentials]
+commands:
+  nkbot:
+    description: Manage NKstudio bots
+    usage: /nkbot <spawn|remove|removeall|list|task|sell|tp|reload>
+    aliases: [bot]
+    permission: nkstudio.admin
+permissions:
+  nkstudio.admin:
+    default: op
+  nkstudio.bypass:
+    description: Bots will never attack players with this permission
+    default: false
