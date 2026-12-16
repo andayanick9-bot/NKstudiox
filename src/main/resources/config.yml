@@ -1,0 +1,58 @@
+max-bots: 20
+
+keepalive:
+  enabled: true
+  name: NKBot
+
+bot:
+  tool: DIAMOND_PICKAXE
+
+mine:
+  radius: 6
+  materials:
+    - COAL_ORE
+    - DEEPSLATE_COAL_ORE
+    - IRON_ORE
+    - DEEPSLATE_IRON_ORE
+    - COPPER_ORE
+    - DEEPSLATE_COPPER_ORE
+    - GOLD_ORE
+    - DEEPSLATE_GOLD_ORE
+    - REDSTONE_ORE
+    - DEEPSLATE_REDSTONE_ORE
+    - LAPIS_ORE
+    - DEEPSLATE_LAPIS_ORE
+    - DIAMOND_ORE
+    - DEEPSLATE_DIAMOND_ORE
+    - EMERALD_ORE
+    - DEEPSLATE_EMERALD_ORE
+    - STONE
+    - COBBLESTONE
+    - DEEPSLATE
+
+grind:
+  sell-at-slots: 30
+
+sell:
+  mode: command
+  command: "apx sell"
+  fallback-internal: true
+  prices:
+    COAL: 3
+    RAW_IRON: 5
+    IRON_INGOT: 6
+    RAW_COPPER: 2
+    RAW_GOLD: 8
+    GOLD_INGOT: 10
+    REDSTONE: 2
+    LAPIS_LAZULI: 3
+    DIAMOND: 50
+    EMERALD: 40
+    COBBLESTONE: 0.5
+    COBBLED_DEEPSLATE: 0.6
+    STONE: 0.6
+
+pvp:
+  range: 20.0
+  damage: 6.0
+  attack-delay-ticks: 12
