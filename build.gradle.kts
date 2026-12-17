@@ -18,10 +18,10 @@ repositories {
 
 dependencies {
     paperweight.paperDevBundle("26.3.build.+")
-        compileOnly("com.github.MilkBowl:VaultAPI:1.7") {
+    compileOnly("com.github.MilkBowl:VaultAPI:1.7") {
         isTransitive = false
     }
-
+}
 
 tasks {
     compileJava { options.release.set(25) }
