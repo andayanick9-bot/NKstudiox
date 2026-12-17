@@ -14,12 +14,16 @@ import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.craftbukkit.CraftServer;
 import org.bukkit.craftbukkit.CraftWorld;
+import org.bukkit.craftbukkit.entity.CraftPlayer;
 import org.bukkit.entity.Player;
 
+import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 
 public final class FakePlayerFactory {
+
+    private static Field latencyField;
 
     private FakePlayerFactory() {}
 
@@ -44,8 +48,34 @@ public final class FakePlayerFactory {
     }
 
     public static void remove(Player bot) {
-        if (bot != null && bot.isOnline()) {
-            bot.kick(Component.text("NKstudio bot removed"));
+        if (bot == null) return;
+        try {
+            MinecraftServer server = ((CraftServer) Bukkit.getServer()).getServer();
+            ServerPlayer sp = ((CraftPlayer) bot).getHandle();
+            server.getPlayerList().remove(sp);
+        } catch (Throwable t) {
+            if (bot.isOnline()) bot.kick(Component.text("NKstudio bot removed"));
+        }
+    }
+
+    public static void setPing(Player bot, int ms) {
+        try {
+            ServerPlayer sp = ((CraftPlayer) bot).getHandle();
+            Object listener = sp.connection;
+            if (latencyField == null) {
+                Class<?> c = listener.getClass();
+                while (c != null && latencyField == null) {
+                    try {
+                        Field f = c.getDeclaredField("latency");
+                        f.setAccessible(true);
+                        latencyField = f;
+                    } catch (NoSuchFieldException e) {
+                        c = c.getSuperclass();
+                    }
+                }
+            }
+            if (latencyField != null) latencyField.setInt(listener, ms);
+        } catch (Throwable ignored) {
         }
     }
 }
