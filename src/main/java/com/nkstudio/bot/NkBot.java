@@ -7,9 +7,13 @@ import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.block.Block;
+import org.bukkit.entity.Enemy;
+import org.bukkit.entity.Entity;
+import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
 import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.PlayerInventory;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.scheduler.BukkitTask;
 import org.bukkit.util.Vector;
@@ -34,10 +38,17 @@ public final class NkBot {
     private BukkitTask loop;
     private long tick;
     private long lastAttack;
+    private long lastSell;
     private Block current;
     private int stuck;
     private Location wander;
     private long wanderUntil;
+
+    // input ng bawat tick
+    private float forward;
+    private boolean jump;
+    private boolean sprint;
+    private boolean sprinting;
 
     public NkBot(NKstudio plugin, Player player, Task task, Location home) {
         this.plugin = plugin;
@@ -47,14 +58,15 @@ public final class NkBot {
     }
 
     public void start() {
-        // Ibalik ang bot sa tamang lugar pagkatapos ng join/spawn plugins
+        player.setGameMode(GameMode.SURVIVAL);
         Bukkit.getScheduler().runTaskLater(plugin, this::goHome, 5L);
         Bukkit.getScheduler().runTaskLater(plugin, () -> {
+            player.setGameMode(GameMode.SURVIVAL);
             goHome();
-            equipTool();
+            equipGear();
             FakePlayerFactory.setPing(player, randomPing());
         }, 25L);
-        loop = Bukkit.getScheduler().runTaskTimer(plugin, this::run, 30L, 2L);
+        loop = Bukkit.getScheduler().runTaskTimer(plugin, this::run, 30L, 1L);
     }
 
     public void stop() {
@@ -81,24 +93,57 @@ public final class NkBot {
         return 20 + random.nextInt(60);
     }
 
+    // ---------------------------------------------------------------- main loop
+
     private void run() {
         if (!player.isOnline() || player.isDead()) return;
-        tick += 2;
+        tick++;
+        forward = 0f;
+        jump = false;
+        sprint = false;
+
         if (tick % 200 == 0) FakePlayerFactory.setPing(player, randomPing());
+        if (tick % 100 == 0) {
+            player.setFoodLevel(20);
+            player.setSaturation(20f);
+        }
+
         switch (task) {
             case MINE -> doMine(false);
             case GRIND -> doMine(true);
             case PVP -> doPvp();
             case IDLE -> { }
         }
+
+        boolean wantSprint = sprint && forward > 0;
+        if (wantSprint != sprinting) {
+            sprinting = wantSprint;
+            player.setSprinting(wantSprint);
+        }
+        FakePlayerFactory.drive(player, forward, jump, tick);
     }
+
+    // ---------------------------------------------------------------- mining
 
     private void doMine(boolean autoSell) {
         int sellAt = plugin.getConfig().getInt("grind.sell-at-slots", 30);
         if (autoSell && usedSlots() >= sellAt) {
-            plugin.sell().sell(player);
+            if (tick - lastSell > 100) {
+                lastSell = tick;
+                plugin.sell().sell(player);
+            }
             return;
         }
+
+        // ipagtanggol ang sarili laban sa mobs
+        if (plugin.getConfig().getBoolean("combat.defend", true)) {
+            LivingEntity mob = nearestHostile(6);
+            if (mob != null) {
+                fight(mob, false);
+                return;
+            }
+        }
+        selectSlot(0);
 
         if (current == null || current.getType() == Material.AIR || ignored.contains(current)) {
             current = findBlock();
@@ -113,9 +158,9 @@ public final class NkBot {
         face(target);
         double dist = player.getEyeLocation().distance(target);
 
-        if (dist > 4.5) {
-            moveToward(target, 0.28);
-            if (++stuck > 120) {
+        if (dist > 4.2) {
+            walkTo();
+            if (++stuck > 240) {
                 ignored.add(current);
                 current = null;
                 if (ignored.size() > 50) ignored.clear();
@@ -136,8 +181,11 @@ public final class NkBot {
                 for (int dz = -r; dz <= r; dz++) {
                     Block b = base.getRelative(dx, dy, dz);
                     if (!mats.contains(b.getType()) || ignored.contains(b)) continue;
+                    boolean ore = b.getType().name().endsWith("_ORE");
+                    // huwag maghukay pababa sa sariling paa maliban kung ore
+                    if (!ore && dy < 0) continue;
                     double score = dx * dx + dy * dy + dz * dz;
-                    if (b.getType().name().endsWith("_ORE")) score -= 40;
+                    if (ore) score -= 40;
                     if (score < bestScore) { bestScore = score; best = b; }
                 }
             }
@@ -164,31 +212,60 @@ public final class NkBot {
     }
 
     private void doWander() {
-        if (wander == null || tick > wanderUntil || player.getLocation().distanceSquared(wander) < 1.5) {
-            Location l = player.getLocation();
-            wander = l.clone().add(random.nextInt(13) - 6, 0, random.nextInt(13) - 6);
-            wanderUntil = tick + 80;
+        selectSlot(0);
+        Location l = player.getLocation();
+        if (wander == null || tick > wanderUntil || horizontal(l, wander) < 1.5) {
+            wander = l.clone().add(random.nextInt(15) - 7, 0, random.nextInt(15) - 7);
+            wanderUntil = tick + 120;
         }
         face(wander);
-        moveToward(wander, 0.25);
+        walkTo();
     }
+
+    // ---------------------------------------------------------------- combat
 
     private void doPvp() {
         Player target = pickTarget();
-        if (target == null) return;
-        Location tl = target.getLocation();
-        face(tl.clone().add(0, 1, 0));
-        double dist = player.getLocation().distance(tl);
-        if (dist > 2.8) {
-            moveToward(tl, 0.32);
+        if (target != null) {
+            fight(target, true);
             return;
         }
-        long delay = plugin.getConfig().getLong("pvp.attack-delay-ticks", 12);
+        double mobRange = plugin.getConfig().getDouble("combat.mob-range", 16.0);
+        LivingEntity mob = nearestHostile(mobRange);
+        if (mob != null) {
+            fight(mob, true);
+            return;
+        }
+        doWander();
+    }
+
+    private void fight(LivingEntity target, boolean chase) {
+        Location tl = target.getLocation();
+        face(tl.clone().add(0, target.getHeight() * 0.6, 0));
+        selectSlot(1);
+        double dist = player.getLocation().distance(tl);
+        if (dist > 2.9) {
+            walkTo();
+            sprint = chase;
+            return;
+        }
+        long delay = plugin.getConfig().getLong("pvp.attack-delay-ticks", 13);
         if (tick - lastAttack >= delay) {
             lastAttack = tick;
             player.swingMainHand();
-            target.damage(plugin.getConfig().getDouble("pvp.damage", 6.0), player);
+            player.attack(target);
         }
+    }
+
+    private LivingEntity nearestHostile(double r) {
+        LivingEntity best = null;
+        double bestD = Double.MAX_VALUE;
+        for (Entity e : player.getNearbyEntities(r, r, r)) {
+            if (!(e instanceof Enemy) || !(e instanceof LivingEntity le) || le.isDead()) continue;
+            double d = e.getLocation().distanceSquared(player.getLocation());
+            if (d < bestD) { bestD = d; best = le; }
+        }
+        return best;
     }
 
     private Player pickTarget() {
@@ -216,6 +293,8 @@ public final class NkBot {
         return p.getLocation().distance(player.getLocation()) <= range;
     }
 
+    // ---------------------------------------------------------------- movement
+
     private void face(Location target) {
         Location l = player.getLocation();
         Vector dir = target.toVector().subtract(player.getEyeLocation().toVector());
@@ -224,30 +303,30 @@ public final class NkBot {
         player.setRotation(l.getYaw(), l.getPitch());
     }
 
-    private void moveToward(Location target, double speed) {
+    /** Maglakad pasulong (sa direksyon ng tingin). Tatalon kung may harang. */
+    private void walkTo() {
+        forward = 0.98f;
         Location cur = player.getLocation();
-        Vector dir = target.toVector().subtract(cur.toVector());
-        dir.setY(0);
-        if (dir.lengthSquared() < 0.01) return;
-        dir.normalize().multiply(speed);
-
-        Location next = cur.clone().add(dir);
-        if (next.getBlock().getType().isSolid()) {
-            next.add(0, 1, 0);
-            if (next.getBlock().getType().isSolid()
-                    || next.clone().add(0, 1, 0).getBlock().getType().isSolid()) {
-                return;
+        Vector dir = cur.getDirection().setY(0);
+        if (dir.lengthSquared() > 0.0001) {
+            dir.normalize();
+            Block ahead = cur.clone().add(dir.multiply(0.9)).getBlock();
+            if (ahead.getType().isSolid()) {
+                Block up1 = ahead.getRelative(0, 1, 0);
+                Block up2 = ahead.getRelative(0, 2, 0);
+                if (!up1.getType().isSolid() && !up2.getType().isSolid()) jump = true;
             }
         }
-        int fall = 0;
-        while (fall < 4 && !next.clone().add(0, -1, 0).getBlock().getType().isSolid()) {
-            next.add(0, -1, 0);
-            fall++;
-        }
-        next.setYaw(cur.getYaw());
-        next.setPitch(cur.getPitch());
-        player.teleport(next);
+        if (player.isInWater()) jump = true;
     }
+
+    private double horizontal(Location a, Location b) {
+        double dx = a.getX() - b.getX();
+        double dz = a.getZ() - b.getZ();
+        return Math.sqrt(dx * dx + dz * dz);
+    }
+
+    // ---------------------------------------------------------------- inventory
 
     private int usedSlots() {
         int n = 0;
@@ -257,12 +336,31 @@ public final class NkBot {
         return n;
     }
 
-    private void equipTool() {
-        Material m = Material.matchMaterial(plugin.getConfig().getString("bot.tool", "DIAMOND_PICKAXE"));
-        if (m == null) m = Material.DIAMOND_PICKAXE;
-        ItemStack pick = new ItemStack(m);
-        ItemMeta meta = pick.getItemMeta();
-        if (meta != null) { meta.setUnbreakable(true); pick.setItemMeta(meta); }
-        player.getInventory().setItemInMainHand(pick);
+    private void selectSlot(int slot) {
+        PlayerInventory inv = player.getInventory();
+        if (inv.getHeldItemSlot() != slot) inv.setHeldItemSlot(slot);
+    }
+
+    private ItemStack item(String name, Material fallback) {
+        Material m = Material.matchMaterial(name == null ? "" : name);
+        if (m == null) m = fallback;
+        ItemStack it = new ItemStack(m);
+        ItemMeta meta = it.getItemMeta();
+        if (meta != null) { meta.setUnbreakable(true); it.setItemMeta(meta); }
+        return it;
+    }
+
+    private void equipGear() {
+        var cfg = plugin.getConfig();
+        PlayerInventory inv = player.getInventory();
+        inv.setItem(0, item(cfg.getString("bot.tool", "DIAMOND_PICKAXE"), Material.DIAMOND_PICKAXE));
+        inv.setItem(1, item(cfg.getString("bot.sword", "DIAMOND_SWORD"), Material.DIAMOND_SWORD));
+        if (cfg.getBoolean("bot.armor", true)) {
+            inv.setHelmet(item("IRON_HELMET", Material.IRON_HELMET));
+            inv.setChestplate(item("IRON_CHESTPLATE", Material.IRON_CHESTPLATE));
+            inv.setLeggings(item("IRON_LEGGINGS", Material.IRON_LEGGINGS));
+            inv.setBoots(item("IRON_BOOTS", Material.IRON_BOOTS));
+        }
+        inv.setHeldItemSlot(0);
     }
 }
