@@ -1,5 +1,6 @@
 package com.nkstudio;
 
+import com.destroystokyo.paper.event.server.PaperServerListPingEvent;
 import com.nkstudio.bot.BotCommand;
 import com.nkstudio.bot.BotManager;
 import com.nkstudio.bot.SellService;
@@ -8,6 +9,7 @@ import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.plugin.RegisteredServiceProvider;
@@ -79,8 +81,20 @@ public final class NKstudio extends JavaPlugin implements Listener {
         }, 20L);
     }
 
+    /** Ipakita ang totoong pangalan ng players sa Minecraft server list (hindi "Anonymous Player"). */
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onPing(PaperServerListPingEvent e) {
+        var list = e.getListedPlayers();
+        list.clear();
+        int n = 0;
+        for (Player p : Bukkit.getOnlinePlayers()) {
+            if (n++ >= 12) break;
+            list.add(new PaperServerListPingEvent.ListedPlayerInfo(p.getName(), p.getUniqueId()));
+        }
+    }
+
     public BotManager bots() { return bots; }
     public SellService sell() { return sell; }
     public Economy economy() { return economy; }
     public Set<Material> mineSet() { return mineSet; }
-          }
+}
