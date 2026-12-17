@@ -25,6 +25,7 @@ public final class NkBot {
 
     private final NKstudio plugin;
     private final Player player;
+    private final Location home;
     private final Random random = new Random();
     private final Set<Block> ignored = new HashSet<>();
 
@@ -38,15 +39,22 @@ public final class NkBot {
     private Location wander;
     private long wanderUntil;
 
-    public NkBot(NKstudio plugin, Player player, Task task) {
+    public NkBot(NKstudio plugin, Player player, Task task, Location home) {
         this.plugin = plugin;
         this.player = player;
         this.task = task;
+        this.home = home.clone();
     }
 
     public void start() {
-        equipTool();
-        loop = Bukkit.getScheduler().runTaskTimer(plugin, this::run, 10L, 2L);
+        // Ibalik ang bot sa tamang lugar pagkatapos ng join/spawn plugins
+        Bukkit.getScheduler().runTaskLater(plugin, this::goHome, 5L);
+        Bukkit.getScheduler().runTaskLater(plugin, () -> {
+            goHome();
+            equipTool();
+            FakePlayerFactory.setPing(player, randomPing());
+        }, 25L);
+        loop = Bukkit.getScheduler().runTaskTimer(plugin, this::run, 30L, 2L);
     }
 
     public void stop() {
@@ -65,9 +73,18 @@ public final class NkBot {
         ignored.clear();
     }
 
+    private void goHome() {
+        if (player.isOnline()) player.teleport(home);
+    }
+
+    private int randomPing() {
+        return 20 + random.nextInt(60);
+    }
+
     private void run() {
         if (!player.isOnline() || player.isDead()) return;
         tick += 2;
+        if (tick % 200 == 0) FakePlayerFactory.setPing(player, randomPing());
         switch (task) {
             case MINE -> doMine(false);
             case GRIND -> doMine(true);
@@ -248,4 +265,4 @@ public final class NkBot {
         if (meta != null) { meta.setUnbreakable(true); pick.setItemMeta(meta); }
         player.getInventory().setItemInMainHand(pick);
     }
-    }
+}
