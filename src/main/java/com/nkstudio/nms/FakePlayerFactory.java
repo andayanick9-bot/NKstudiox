@@ -58,6 +58,23 @@ public final class FakePlayerFactory {
         }
     }
 
+    /** Pinapatakbo ang totoong physics ng player: lakad, talon, gravity. */
+    public static void drive(Player bot, float forward, boolean jump, long tick) {
+        try {
+            ServerPlayer sp = ((CraftPlayer) bot).getHandle();
+            sp.zza = forward;
+            sp.xxa = 0f;
+            sp.setJumping(jump);
+            sp.setSpeed(0.1f);
+            if (tick % 10 == 0) {
+                sp.connection.resetPosition();
+                ((ServerLevel) sp.level()).getChunkSource().move(sp);
+            }
+            sp.doTick();
+        } catch (Throwable ignored) {
+        }
+    }
+
     public static void setPing(Player bot, int ms) {
         try {
             ServerPlayer sp = ((CraftPlayer) bot).getHandle();
