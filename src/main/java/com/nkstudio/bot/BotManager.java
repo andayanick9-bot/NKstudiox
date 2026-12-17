@@ -40,7 +40,7 @@ public final class BotManager {
             plugin.getLogger().log(Level.SEVERE, "Failed to spawn bot " + name, t);
             return "Failed: " + t.getClass().getSimpleName() + " (tingnan ang console)";
         }
-        NkBot bot = new NkBot(plugin, p, task);
+        NkBot bot = new NkBot(plugin, p, task, loc);
         bot.start();
         bots.put(key, bot);
         save();
